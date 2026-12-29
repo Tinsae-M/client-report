@@ -2,7 +2,7 @@
 
 A [Claude Code](https://claude.com/claude-code) skill that turns a month of marketing numbers into a plain, honest client report.
 
-![client-report turns a CSV of campaign numbers into a monthly client report](assets/preview.png)
+![client-report turns a CSV of campaign numbers into a monthly client report](assets/banner.png)
 
 Give it this month's numbers, last month's numbers and the client's goal, and it will:
 
