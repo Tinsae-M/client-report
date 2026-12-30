@@ -29,13 +29,20 @@ The [`examples`](examples) folder runs client-report on a made up B2B software c
 ## Requirements
 
 - [Claude Code](https://claude.com/claude-code)
-- Python 3, which comes with macOS and most Linux systems
+- A Claude account with access to Claude Code, which may need a paid plan. The skill itself is free under the MIT licence.
+- Python 3. Check it's there by running `python3 --version`; it comes with macOS and most Linux systems
 - Your numbers in a CSV (see the format below)
 
 ## Install
 
 ```bash
 git clone https://github.com/Tinsae-M/client-report.git ~/.claude/skills/client-report
+```
+
+Already installed? Get the latest version with:
+
+```bash
+cd ~/.claude/skills/client-report && git pull
 ```
 
 Restart Claude Code and `/client-report` is available as a slash command.
@@ -63,10 +70,14 @@ Paid search,Cost per click,currency,1.30,1.40,1.20,down
 - `target`: optional, leave it empty if there isn't one
 - `better`: write `down` when lower is better (cost per click, spend against a budget); leave it empty otherwise
 
+Not reporting in US dollars? Add `--currency AED` (or EUR, GBP and so on).
+
+If any row has a problem, such as a value that isn't a number, the script stops and lists every row to fix. It never quietly drops a row.
+
 You can also run the maths on its own:
 
 ```bash
-python3 scripts/compare.py your-numbers.csv
+python3 scripts/compare.py "your numbers.csv" --currency AED
 ```
 
 ## Not using Claude Code?

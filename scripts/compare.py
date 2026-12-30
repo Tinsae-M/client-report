@@ -3,6 +3,7 @@
 
 Usage:
     python3 scripts/compare.py metrics.csv
+    python3 scripts/compare.py metrics.csv --currency AED
 
 The CSV needs these columns:
     channel, metric, unit, last_month, this_month, target, better
@@ -12,70 +13,107 @@ target is optional. Leave it empty if there is none.
 better is "up" (higher is better, the default) or "down" (lower is
 better, for example cost per click or spend against a budget).
 
-The script prints a markdown table and a list of flags. It only does
-arithmetic. It never guesses a missing number.
+The script only does arithmetic. It never guesses a missing number.
+If any row has a problem (a value that isn't a number, an unknown unit
+or direction), it stops and lists every problem, so no row is ever
+dropped from the report without you knowing.
 """
 
+import argparse
 import csv
+import math
 import sys
 
 BIG_SWING = 50.0   # percent change that gets flagged as a big swing
 SMALL_BASE = 100   # counts below this are flagged as a small sample
+UNITS = {"count", "percent", "currency"}
+DIRECTIONS = {"", "up", "down"}
+NEEDED = {"channel", "metric", "unit", "last_month", "this_month"}
 
 
 def number(value):
+    """Return a float, None for empty, or raise ValueError."""
     value = (value or "").strip().replace(",", "").replace("$", "").replace("%", "")
     if value == "":
         return None
-    try:
-        return float(value)
-    except ValueError:
-        return "bad"
+    x = float(value)
+    if math.isnan(x) or math.isinf(x):
+        raise ValueError("not a real number")
+    return x
 
 
-def gap(value, unit):
-    return f"{value:.1f} pts" if unit == "percent" else show(value, unit)
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("csv")
+    p.add_argument("--currency", default="$", help='currency label, for example "AED", "EUR" or "$" (default)')
+    a = p.parse_args()
+    cur = a.currency.strip()
 
+    def show(value, unit):
+        if value is None:
+            return "missing"
+        if unit == "percent":
+            return f"{value:.1f}%"
+        if unit == "currency":
+            return f"${value:,.2f}" if cur == "$" else f"{cur} {value:,.2f}"
+        return f"{value:,.0f}"
 
-def show(value, unit):
-    if value is None:
-        return "missing"
-    if unit == "percent":
-        return f"{value:.1f}%"
-    if unit == "currency":
-        return f"${value:,.2f}"
-    return f"{value:,.0f}"
+    def gap(value, unit):
+        return f"{value:.1f} pts" if unit == "percent" else show(value, unit)
 
+    with open(a.csv, newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        fields = {h.strip() for h in (reader.fieldnames or [])}
+        rows = list(reader)
 
-def main(path):
-    with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+    if not NEEDED.issubset(fields):
+        sys.exit("The CSV needs these columns: channel, metric, unit, last_month, this_month "
+                 "(target and better are optional)")
+    if not rows:
+        sys.exit("The CSV has no rows.")
 
-    needed = {"channel", "metric", "unit", "last_month", "this_month"}
-    if not rows or not needed.issubset(rows[0].keys()):
-        sys.exit("The CSV needs these columns: channel, metric, unit, last_month, this_month (target and better are optional)")
+    # Check every row first, so nothing is silently skipped.
+    problems, parsed = [], []
+    for i, r in enumerate(rows, start=2):  # row 1 is the header
+        r = {(k or "").strip(): (v or "") for k, v in r.items()}
+        name = f"row {i} ({r.get('channel', '').strip()} {r.get('metric', '').strip()})".replace(" ()", "")
+        unit = r.get("unit", "").strip().lower()
+        better = r.get("better", "").strip().lower()
+        if not r.get("channel", "").strip() or not r.get("metric", "").strip():
+            problems.append(f"{name}: channel or metric is empty")
+        if unit not in UNITS:
+            problems.append(f"{name}: unit is \"{r.get('unit', '')}\"; use count, percent or currency")
+        if better not in DIRECTIONS:
+            problems.append(f"{name}: better is \"{r.get('better', '')}\"; use up, down or leave it empty")
+        vals = {}
+        for col in ("last_month", "this_month", "target"):
+            try:
+                vals[col] = number(r.get(col))
+            except ValueError:
+                problems.append(f"{name}: {col} is \"{r.get(col)}\", which isn't a number")
+        parsed.append((r, unit, better, vals))
+
+    if problems:
+        print("Stopped: fix these rows in the CSV, then run again. No report was made.\n", file=sys.stderr)
+        for x in problems:
+            print(f"- {x}", file=sys.stderr)
+        sys.exit(1)
 
     table = ["| Channel | Metric | Last month | This month | Change | Target | vs target |",
              "| --- | --- | --- | --- | --- | --- | --- |"]
     flags = []
 
-    for r in rows:
+    for r, unit, better, vals in parsed:
         channel, metric = r["channel"].strip(), r["metric"].strip()
-        unit = r["unit"].strip().lower() or "count"
-        lower_is_better = (r.get("better") or "").strip().lower() == "down"
         name = f"{channel} {metric}"
-        last, now, target = number(r["last_month"]), number(r["this_month"]), number(r.get("target"))
-
-        if "bad" in (last, now, target):
-            flags.append(f"{name}: a value is not a number. Fix it in the CSV.")
-            continue
+        last, now, target = vals["last_month"], vals["this_month"], vals.get("target")
+        lower_is_better = better == "down"
 
         if last is None or now is None:
             change = "n/a"
             flags.append(f"{name}: a month is missing, so there is no comparison.")
         elif unit == "percent":
-            diff = now - last
-            change = f"{diff:+.1f} pts"
+            change = f"{now - last:+.1f} pts"
         elif last == 0:
             change = "new" if now else "0"
         else:
@@ -106,6 +144,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: python3 scripts/compare.py metrics.csv")
-    main(sys.argv[1])
+    main()
